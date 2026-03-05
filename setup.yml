@@ -1,0 +1,77 @@
+- name: install k3s on fedora
+  hosts: all
+  become: true
+  
+  tasks:
+    - name: update the entire system
+      ansible.builtin.apt:
+        update_cache: yes
+        upgrade: dist
+  
+    - name: install dependencies
+      ansible.builtin.apt:
+        name:
+          - curl
+          - tar
+          - gzip
+        state: latest
+  
+    - name: install k3s
+      ansible.builtin.shell: curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--write-kubeconfig-mode 644" sh - #  give read permissions to kubeconfig so as to need to use sudo
+      args:
+        creates: /usr/local/bin/k3s    # check if k3s is already installed to avoid reinstallation
+  
+    - name: ensure k3s is online
+      ansible.builtin.systemd:
+        name: k3s
+        state: started
+        enabled: true
+  
+    - name: wait for k3s to be ready
+      ansible.builtin.shell: k3s kubectl get node --no-headers | grep -q " Ready "
+      register: k3s_ready
+      until: k3s_ready.rc == 0
+      retries: 10
+      delay: 15
+      become: true
+    
+    - name: create argocd namespace (idempotent)
+      ansible.builtin.shell: k3s kubectl create namespace argocd --dry-run=client -o yaml | k3s kubectl apply -f -
+
+    - name: install argocd from official manifests (using server-side apply)
+      ansible.builtin.shell: k3s kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+    - name: expose argocd UI via NodePort on port 30443
+      ansible.builtin.shell: >
+        k3s kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "NodePort", "ports": [{"name": "https", "port": 443, "nodePort": 30443}]}}'
+
+    - name: wait for argocd server to spin up
+      ansible.builtin.shell: >
+        k3s kubectl get pods -n argocd -l app.kubernetes.io/name=argocd-server -o jsonpath='{.items[0].status.phase}'
+      register: argocd_ready
+      until: argocd_ready.stdout == "Running"
+      retries: 20
+      delay: 15
+
+    - name: configure ArgoCD to watch the GitHub repo
+      ansible.builtin.shell: |
+        cat <<EOF | k3s kubectl apply -f -
+        apiVersion: argoproj.io/v1alpha1
+        kind: Application
+        metadata:
+          name: gitops-workload
+          namespace: argocd
+        spec:
+          project: default
+          source:
+            repoURL: 'https://github.com/Hero-Xero/Ephemeral-GitOps-Pipeline.git'
+            targetRevision: HEAD
+            path: manifests
+          destination:
+            server: 'https://kubernetes.default.svc'
+            namespace: default
+          syncPolicy:
+            automated:
+              prune: true
+              selfHeal: true
+        EOF
