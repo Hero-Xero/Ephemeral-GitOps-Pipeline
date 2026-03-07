@@ -1,6 +1,8 @@
 - name: install k3s on fedora
   hosts: all
   become: true
+  vars_files:
+    - vars.yml
   
   tasks:
     - name: update the entire system
@@ -41,9 +43,9 @@
     - name: install argocd from official manifests (using server-side apply)
       ansible.builtin.shell: k3s kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 
-    - name: expose argocd UI via NodePort on port 30443
+    - name: expose argocd UI via NodePort on port {{ argocd_node_port }}
       ansible.builtin.shell: >
-        k3s kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "NodePort", "ports": [{"name": "https", "port": 443, "nodePort": 30443}]}}'
+        k3s kubectl patch svc argocd-server -n argocd -p '{"spec": {"type": "NodePort", "ports": [{"name": "https", "port": 443, "nodePort": {{ argocd_node_port }} }]}}'
 
     - name: wait for argocd server to spin up
       ansible.builtin.shell: >
@@ -64,9 +66,9 @@
         spec:
           project: default
           source:
-            repoURL: 'https://github.com/Hero-Xero/Ephemeral-GitOps-Pipeline.git'
-            targetRevision: HEAD
-            path: manifests
+            repoURL: '{{ repo_url }}'
+            targetRevision: {{ target_revision }}
+            path: {{ repo_path }}
           destination:
             server: 'https://kubernetes.default.svc'
             namespace: default
@@ -75,3 +77,18 @@
               prune: true
               selfHeal: true
         EOF
+
+    - name: extract auto-generated argocd password
+      ansible.builtin.shell: k3s kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
+      register: argocd_password
+      changed_when: false
+
+    - name: print final gitops login details
+      ansible.builtin.debug:
+        msg: 
+          - "--------------------------------------------"
+          - "GITOPS PIPELINE SUCCESSFULLY DEPLOYED"
+          - "ArgoCD UI: https://{{ vm_ip }}:{{ argocd_node_port }}"
+          - "Username: admin"
+          - "Password: {{ argocd_password.stdout }}"
+          - "--------------------------------------------"

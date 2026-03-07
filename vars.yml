@@ -1,0 +1,13 @@
+vm_ip: 192.168.121.50
+
+# VM resources
+vm_memory: 4096
+vm_cpus: 2
+
+# GitOps config
+repo_url: "https://github.com/Hero-Xero/Ephemeral-GitOps-Pipeline.git"
+repo_path: "manifests"
+target_revision: "HEAD"
+argocd_namespace: argocd
+argocd_app_name: gitops-workload
+argocd_node_port: 30443

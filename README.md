@@ -35,5 +35,5 @@ To reproduce this environment locally:
 
 1. Fork the repo
 2. Clone it to your local device
-3. Edit the repoURL (line 67) in `setup.yml` to match your repo's fork
+3. Edit the repoURL in `vars.yml` to match your repo's fork
 4. Run `vagrant up`
